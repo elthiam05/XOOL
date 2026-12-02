@@ -179,45 +179,50 @@ label{display:block;font-weight:700;font-size:.85rem;margin:0 0 6px;color:var(--
 .nb{display:inline-grid;place-items:center;min-width:20px;height:20px;border-radius:10px;background:var(--bad);color:#fff;font-size:.72rem;margin-left:4px;padding:0 5px}
 a.btn{text-decoration:none;display:inline-flex;align-items:center}
 .kcard .btn.block{padding:16px;font-size:1.05rem}
-:root{--ink:#0B0B0B;--acc:#C9A45C;--acc2:#B08A3E;--accs:#F6EEDC}
-.tlogo{display:inline-flex;align-items:center;gap:9px;color:#fff}.tlogo b{display:block;font-family:"Bricolage Grotesque";letter-spacing:.14em;font-size:1rem;color:#E6C887}
+:root{--ink:#0B0B0B;--brand:#D6A84E;--brand-l:#E8C783;--brand-d:#A9802F;--brand-ink:var(--bgc);--brand-s:rgba(214,168,78,.14);--brand-b:rgba(214,168,78,.38);--bgc:var(--bgc);--bgc2:var(--bgc2);--acc:var(--brand);--acc2:var(--brand-d);--accs:var(--brand-s)}
+.tlogo{display:inline-flex;align-items:center;gap:9px;color:#fff}.tlogo b{display:block;font-family:"Bricolage Grotesque";letter-spacing:.14em;font-size:1rem;color:var(--brand-l)}
 .tlogo small{display:flex;align-items:center;gap:4px;font-size:.62rem;color:#AEB6C6;font-weight:600}
 .logo.mini{font-size:.7rem!important;transform:scale(.8);transform-origin:left center}
-.btn.acc,.add{background:linear-gradient(180deg,#E2C27E,#C9A45C);color:#0B0B0B}
+.btn.acc,.add{background:linear-gradient(180deg,var(--brand-l),var(--brand));color:var(--bgc)}
 /* --- menu client Le Tandem : noir et or --- */
-body.tclient{background:#0B0B0B;color:#F3EBDC}
-body.tclient{--bg:#0B0B0B;--line:#2B2720;--ink3:#A59C8B}
-.cl-hero.th{background:radial-gradient(120% 90% at 50% 0%,#221C12 0%,#0B0B0B 70%);border-bottom:1px solid #2B2720;text-align:center}
+body.tclient{background:var(--bgc);color:#F3EBDC}
+body.tclient{--bg:var(--bgc);--line:#2B2720;--ink3:#A59C8B}
+.cl-hero.th{background:radial-gradient(120% 90% at 50% 0%,var(--bgc2) 0%,var(--bgc) 70%);border-bottom:1px solid #2B2720;text-align:center}
 .cl-hero.th::after{display:none}
 .cl-hero.th .row{justify-content:center;gap:8px}
 .thead{display:flex;flex-direction:column;align-items:center;margin:18px 0 8px}
-.tname{font-family:"Bricolage Grotesque";font-weight:700;font-size:2.3rem;letter-spacing:.2em;margin-top:10px;background:linear-gradient(180deg,#F1D99B,#C9A45C 60%,#9E7A35);-webkit-background-clip:text;background-clip:text;color:transparent}
-.ttag{color:#E6C887;letter-spacing:.22em;text-transform:uppercase;font-size:.72rem;font-weight:700;margin-top:2px}
-.tline{width:56px;height:1px;background:#C9A45C;margin:12px 0}
+.tname{font-family:"Bricolage Grotesque";font-weight:700;font-size:2.3rem;letter-spacing:.2em;margin-top:10px;background:linear-gradient(180deg,var(--brand-l),var(--brand) 60%,var(--brand-d));-webkit-background-clip:text;background-clip:text;color:transparent}
+.ttag{color:var(--brand-l);letter-spacing:.22em;text-transform:uppercase;font-size:.72rem;font-weight:700;margin-top:2px}
+.tline{width:56px;height:1px;background:var(--brand);margin:12px 0}
 .tsub{color:#CFC6B5;font-size:.9rem}
 .cl-hero.th p.tp{max-width:none;color:#8E8676;font-size:.85rem;margin:6px 0 0}
-body.tclient .tablepill{background:rgba(201,164,92,.12);color:#E6C887;border:1px solid rgba(201,164,92,.35)}
-body.tclient .cats{background:#0B0B0B}
-body.tclient .cats button{background:#15130F;border-color:#2B2720;color:#CFC6B5}
-body.tclient .cats button.on{background:#C9A45C;border-color:#C9A45C;color:#0B0B0B}
-body.tclient .item,body.tclient .card,body.tclient .receipt,body.tclient .sheet{background:#15130F;color:#F3EBDC;box-shadow:none;border:1px solid #2B2720}
-body.tclient .item h3{color:#F3EBDC}body.tclient .item .pr{color:#E6C887}
+body.tclient .tablepill{background:var(--brand-s);color:var(--brand-l);border:1px solid var(--brand-b)}
+body.tclient .cats{background:var(--bgc)}
+body.tclient .cats button{background:var(--bgc2);border-color:#2B2720;color:#CFC6B5}
+body.tclient .cats button.on{background:var(--brand);border-color:var(--brand);color:var(--bgc)}
+body.tclient .item,body.tclient .card,body.tclient .receipt,body.tclient .sheet{background:var(--bgc2);color:#F3EBDC;box-shadow:none;border:1px solid #2B2720}
+body.tclient .item h3{color:#F3EBDC}body.tclient .item .pr{color:var(--brand-l)}
 body.tclient h2,body.tclient h3{color:#F3EBDC}
-body.tclient .cartbar{background:linear-gradient(transparent,#0B0B0B 30%)}
+body.tclient .cartbar{background:linear-gradient(transparent,var(--bgc) 30%)}
 body.tclient .btn.soft{background:#221E17;color:#F3EBDC}
-body.tclient .qty button{background:#221E17;color:#E6C887}
+body.tclient .qty button{background:#221E17;color:var(--brand-l)}
 body.tclient .rl{border-color:#2B2720}
-body.tclient .track span{background:#2B2720}body.tclient .track span.on{background:#C9A45C}
+body.tclient .track span{background:#2B2720}body.tclient .track span.on{background:var(--brand)}
 body.tclient input,body.tclient textarea,body.tclient select{background:#0F0E0B;color:#F3EBDC;border-color:#2B2720}
 body.tclient .muted{color:#A59C8B}
-body.tclient .sheet .x{background:#221E17;color:#E6C887}
+body.tclient .sheet .x{background:#221E17;color:var(--brand-l)}
 body.tclient .sheet .grab{background:#3A342A}
 .spin{width:38px;height:38px;border-radius:50%;border:3px solid rgba(255,255,255,.15);border-top-color:var(--acc);margin:10px auto;animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}
-.lnk{background:none;border:0;color:#E6C887;text-decoration:underline;cursor:pointer;font:inherit}
+.lnk{background:none;border:0;color:var(--brand-l);text-decoration:underline;cursor:pointer;font:inherit}
 .mcat{font-weight:800;color:var(--ink2);margin:14px 0 2px;font-size:.85rem;text-transform:uppercase;letter-spacing:.06em}
 .login input{background:#0F1520;color:#fff;border-color:#2A3346}.login label{color:#AEB6C6}
 .toast{pointer-events:none}
 .num{white-space:nowrap}
+.btn.acc,.add{color:var(--brand-ink)!important}
+body.tclient .cats button.on{color:var(--brand-ink)}
+.rlogo{border-radius:50%;object-fit:cover;background:#fff;display:block}
+.mono{display:grid;place-items:center;border-radius:50%;background:var(--brand);color:var(--brand-ink);font-family:"Bricolage Grotesque";font-weight:800}
+.brandbox{display:flex;gap:14px;align-items:center;flex-wrap:wrap}.sw{width:34px;height:34px;border-radius:10px;border:1px solid #0002}
 </style>
 </head>
 <body>
@@ -225,7 +230,7 @@ body.tclient .sheet .grab{background:#3A342A}
 <div class="scrim" id="scrim"></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true"></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="config.js?v=1"></script>
-<script src="app.js?v=1"></script>
+<script src="config.js?v=2"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>
