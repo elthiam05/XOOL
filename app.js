@@ -118,12 +118,27 @@ function renderClient(n, root){
   </div>
   ${cnt ? `<div class="cartbar"><button class="btn acc" data-cart><span>Voir ma commande · ${cnt}</span><b class="num">${F(tot)}</b></button></div>` : ''}`;
 }
+/* ---------- Paiement direct Wave / Orange Money (niveau 1 : lien de paiement) ---------- */
+function waveURL(amount){ const L = String(S.resto.waveLink||'').trim(); if(!L) return '';
+  try{ const u = new URL(L); if(u.protocol!=='https:' || u.hostname!=='pay.wave.com') return ''; if(amount>0) u.searchParams.set('amount', String(Math.round(amount))); return u.toString(); }catch(e){ return ''; } }
+function payButtons(amount){
+  const w = waveURL(amount), om = String(S.resto.om||'').trim();
+  if(!w && !om) return '';
+  return `<div class="paybox">${w?`<a class="btn wavebtn block" href="${esc(w)}" target="_blank" rel="noopener">🌊 Payer ${F(amount)} avec Wave</a>`:''}
+    ${om?`<button class="btn ombtn block" data-omcopy="${esc(om)}">🟠 Orange Money : copier le numéro ${esc(om)}</button>`:''}
+    <p class="muted" style="font-size:.8rem;margin:8px 0 0;text-align:center">${w?'Wave s’ouvre avec le montant. ':''}Après le paiement, montrez la confirmation au serveur : il valide et votre reçu arrive ici.</p></div>`;
+}
+async function loadPayLink(){ try{ if(S.resto.waveLink) return; const {data, error} = await sb.rpc('xool_client_paylink', {p_slug:SLUG}); if(!error && data) S.resto.waveLink = data; }catch(e){} }
+document.addEventListener('click', e=>{ const b = e.target.closest('[data-omcopy]'); if(!b) return; const v = b.dataset.omcopy;
+  const ok = () => toast('Numéro copié ✓ Ouvrez Orange Money (ou Max it) et payez ce numéro');
+  try{ navigator.clipboard.writeText(v.replace(/\s+/g,'')).then(ok, ()=>toast('Numéro Orange Money : ' + v)); }catch(x){ toast('Numéro Orange Money : ' + v); } });
 function clientBill(n){
   const t = table(n); const os = sessOrders(t.session).filter(o=>o.status!=='attente');
   const lines = mergeLines(os), tot = lines.reduce((s,l)=>s+l.qty*l.price,0);
   return `<div class="receipt" style="margin-top:14px;box-shadow:none;border:1px solid var(--line)"><div class="row"><b>Votre addition</b><span class="chip blue">Table ${n}</span></div>
     ${lines.map(l=>`<div class="rl"><span>${l.qty}× ${esc(l.name)}</span><b class="num">${F(l.qty*l.price)}</b></div>`).join('')}
     <div class="tot"><span>Total</span><span class="num">${F(tot)}</span></div>
+    ${payButtons(tot)}
     <p class="muted" style="font-size:.85rem;margin:10px 0 0">Payez en espèces au serveur${S.resto.wave||S.resto.om?', ou par '+[S.resto.wave?`<b>Wave ${esc(S.resto.wave)}</b>`:'', S.resto.om?`<b>Orange Money ${esc(S.resto.om)}</b>`:''].filter(Boolean).join(' / ')+' (numéros du restaurant uniquement)':''}. Votre reçu s’affichera ici.</p></div>`;
 }
 function clientReceipt(b){
@@ -293,9 +308,11 @@ function openBill(n){
     <label style="margin-top:14px">Le client paie par</label>
     <div class="two" style="grid-template-columns:repeat(3,1fr)">${Object.entries(MODES).map(([k,l])=>`<button class="btn ${PAY.mode===k?'':'ghost'} sm" data-pmode="${k}">${l}</button>`).join('')}</div>
     ${PAY.mode!=='cash'?`<p class="card" style="box-shadow:none;background:var(--blues);margin:10px 0 0;font-size:.9rem">Le client paie sur le numéro <b>${PAY.mode==='wave'?'Wave '+esc(S.resto.wave):'Orange Money '+esc(S.resto.om)}</b> du restaurant. Vérifiez le message de confirmation avant de valider.</p>`:''}
+    ${PAY.mode==='wave' && waveURL(tot-disc) ? `<div style="text-align:center;margin-top:12px"><div data-qrurl="${esc(waveURL(tot-disc))}" data-size="190" style="display:inline-block;background:#fff;padding:10px;border-radius:14px"></div><p class="muted" style="font-size:.85rem;margin:6px 0 0">Le client scanne ce code avec l’appareil photo : Wave s’ouvre avec ${F(tot-disc)}.</p></div>` : ''}
     <label for="pdisc" style="margin-top:12px">Remise (facultatif)</label><input id="pdisc" type="number" min="0" step="100" value="${disc||''}" placeholder="0">
     <p class="muted" style="font-size:.82rem">Toute remise est signée à votre nom et signalée au patron${disc>=S.resto.approvalLimit?' ; celle-ci devra être validée par lui':''}.</p>
     <button class="btn ok block" data-paid="${n}">Encaisser ${F(tot-disc)} · ${MODES[PAY.mode]}</button>`);
+  drawQRs();
 }
 function doPay(n){
   const t = table(n); const os = sessOrders(t.session).filter(o=>o.status!=='attente'); const lines = mergeLines(os); const tot = lines.reduce((s,l)=>s+l.qty*l.price,0);
@@ -485,6 +502,8 @@ function pSettings(){
   <div class="card"><h2 style="font-size:1.1rem;margin-bottom:10px">Le restaurant</h2><form id="restoForm" class="grid">
     <div><label for="rn">Nom</label><input id="rn" name="name" value="${esc(S.resto.name)}"></div><div class="two"><div><label for="rt">Slogan (facultatif)</label><input id="rt" name="tagline" maxlength="60" value="${esc(S.resto.tagline||'')}" placeholder="Ex. Pizzas au feu de bois"></div><div><label for="rpl">Quartier</label><input id="rpl" name="place" maxlength="60" value="${esc(S.resto.place||'')}"></div></div>
     <div class="two"><div><label for="rw">Wave du restaurant</label><input id="rw" name="wave" value="${esc(S.resto.wave)}"></div><div><label for="ro">Orange Money du restaurant</label><input id="ro" name="om" value="${esc(S.resto.om)}"></div></div>
+    <div><label for="rwl">🌊 Lien de paiement Wave Business (facultatif)</label><input id="rwl" name="waveLink" type="url" inputmode="url" value="${esc(S.resto.waveLink||'')}" placeholder="https://pay.wave.com/…">
+      <small class="muted" style="display:block;margin-top:4px">Dans votre appli Wave Business, copiez votre lien de paiement et collez-le ici. Vos clients auront un bouton « Payer avec Wave » avec le montant déjà rempli.</small></div>
     <div class="two"><div><label for="rl">Validation patron au-delà de (F)</label><input id="rl" name="approvalLimit" type="number" min="0" step="500" value="${S.resto.approvalLimit}"></div><div><label for="re">E-mail du rapport</label><input id="re" name="email" type="email" value="${esc(S.resto.email)}"></div></div>
     <button class="btn" type="submit">Enregistrer</button></form></div>
   <div class="card"><h2 style="font-size:1.1rem;margin-bottom:6px">La carte</h2><p class="muted" style="margin-top:0;font-size:.88rem">Touchez « Modifier » pour changer un plat ou son prix. « Indispo » le cache du menu client.</p>
@@ -507,7 +526,7 @@ function pSettings(){
 const tableURL = n => location.origin + location.pathname + '?r=' + encodeURIComponent(LIVE.slug||'') + '#/table/' + n;
 function drawQRs(){
   const boxes = document.querySelectorAll('[data-qr], [data-qrurl]'); if(!boxes.length) return;
-  const go = () => boxes.forEach(b=>{ if(b.dataset.done) return; b.dataset.done = 1; try{ new QRCode(b, {text:b.dataset.qrurl || tableURL(b.dataset.qr), width:120, height:120, colorDark:'#0E1726', colorLight:'#ffffff'}); }catch(e){ b.innerHTML = `<div class="muted" style="font-size:.7rem;word-break:break-all">${esc(b.dataset.qrurl || tableURL(b.dataset.qr))}</div>`; } });
+  const go = () => boxes.forEach(b=>{ if(b.dataset.done) return; b.dataset.done = 1; try{ const sz = +b.dataset.size || 120; new QRCode(b, {text:b.dataset.qrurl || tableURL(b.dataset.qr), width:sz, height:sz, colorDark:'#0E1726', colorLight:'#ffffff'}); }catch(e){ b.innerHTML = `<div class="muted" style="font-size:.7rem;word-break:break-all">${esc(b.dataset.qrurl || tableURL(b.dataset.qr))}</div>`; } });
   if(window.QRCode) return go();
   const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js'; s.onload = go; s.onerror = go; document.head.appendChild(s);
 }
@@ -580,7 +599,7 @@ document.addEventListener('submit', e=>{
     if(!PHOTO) notifyPatron('Dépense sans reçu', `${d.cat} ${F(amount)} · ${ME.name}`);
     PHOTO = null; save(); toast('Dépense enregistrée'); return; }
   if(f.id==='closeForm'){ if(!confirm('Vous confirmez ces montants ? Ils ne pourront plus être modifiés.')) return; return doClose(d); }
-  if(f.id==='restoForm'){ Object.assign(S.resto, {name:String(d.name||'').trim()||S.resto.name, tagline:String(d.tagline||'').trim(), place:String(d.place||'').trim(), wave:d.wave, om:d.om, approvalLimit:Math.max(0, +d.approvalLimit||0), email:d.email}); save(); toast('Réglages enregistrés'); return; }
+  if(f.id==='restoForm'){ const wl = String(d.waveLink||'').trim(); if(wl && !/^https:\/\/pay\.wave\.com\//.test(wl)) return toast('Le lien Wave doit commencer par https://pay.wave.com/'); Object.assign(S.resto, {name:String(d.name||'').trim()||S.resto.name, tagline:String(d.tagline||'').trim(), place:String(d.place||'').trim(), wave:d.wave, om:d.om, waveLink:String(d.waveLink||'').trim(), approvalLimit:Math.max(0, +d.approvalLimit||0), email:d.email}); save(); toast('Réglages enregistrés'); return; }
   if(f.id==='staffForm'){ const name = String(d.name||'').trim(); if(!name) return; let pin; do{ pin = String(Math.floor(1000+Math.random()*9000)); }while(S.staff.some(s=>s.pin===pin));
     S.staff.push({id:uid(), name, role:d.role, pin}); save(); toast(`${name} ajouté · code ${pin}`); return; }
 });
@@ -1001,7 +1020,7 @@ async function shopLoad(){
     S = blank(); Object.assign(S.resto, data.resto||{}); S.cats = data.cats||[]; S.menu = data.menu||[]; SHOP.open = !!data.open; SHOP.ready = true; SHOP.err = '';
     if(!S.resto.delivery) SHOP.mode = 'emporter';
     const ph = await sb.rpc('xool_client_photos', {p_slug:SLUG}); if(ph && ph.data) S.photos = ph.data;
-    render(); shopPoll();
+    await loadPayLink(); render(); shopPoll();
   }catch(e){ SHOP.err = errText(e); render(); }
 }
 async function shopPoll(){
@@ -1032,6 +1051,7 @@ function renderShop(root){
   <div class="wrap">
     ${tracks.map(x=>{ const o = SHOP.st[x.id]; const st = shopStatus(o); return `<div class="card" style="margin-top:14px"><div class="row"><b>Votre commande${o?` · ${F(o.items.reduce((s,i)=>s+i.qty*i.price,0)+(o.dlv.fee||0))}`:''}</b><span class="chip ${st[1]}">${st[0]}</span></div>${o?`<div class="muted" style="font-size:.85rem;margin-top:6px">${o.items.map(i=>`${i.qty}× ${esc(i.name)}`).join(', ')}</div>`:''}
       ${st[2]?`<div class="track">${[1,2,3,4].map(k=>`<span class="${st[2]>=k?'on':''}"></span>`).join('')}</div><div class="tl"><span>Confirmée</span><span>Préparation</span><span>Prête</span><span>${o&&o.dlv.mode==='emporter'?'Récupérée':'Livrée'}</span></div>`:''}
+      ${o && o.dlv && !o.dlv.paid && !['refusee','annulee'].includes(o.status) && o.dlv.state!=='livree' ? payButtons(o.items.reduce((s,i)=>s+i.qty*i.price,0)+(o.dlv.fee||0)).replace('montrez la confirmation au serveur : il valide','montrez la confirmation au livreur ou au comptoir : il valide') : ''}
       ${o && o.dlv && o.dlv.state==='livree' && o.dlv.paid ? `<button class="btn acc block" style="margin-top:12px" data-srimg="${esc(x.id)}">📸 Enregistrer mon reçu dans mes photos</button>` : ''}</div>`; }).join('')}
     ${SHOP.open ? `<nav class="cats" aria-label="Catégories">${S.cats.map(c=>`<button class="${c===cat?'on':''}" data-cat="${esc(c)}">${esc(c)}</button>`).join('')}</nav>
     <h2 class="cat-t">${esc(cat||'')}</h2>
@@ -1383,7 +1403,7 @@ async function clientRefresh(force){
     const {data, error} = await sb.rpc(full ? 'xool_client_state' : 'xool_client_live', {p_slug:SLUG, p_table:n, p_session:clientSessFor(n)});
     if(error) throw error;
     const j = JSON.stringify(data); if(!full && j===CLIENT.last) return; if(!full) CLIENT.last = j;
-    if(full){ if(!CLIENT.photos){ try{ const ph = await sb.rpc('xool_client_photos', {p_slug:SLUG}); CLIENT.photos = (ph && ph.data) || {}; }catch(x){ CLIENT.photos = {}; } } const op = await sb.rpc('xool_client_ouvert', {p_slug:SLUG}); CLIENT.closed = op && op.data===false; CLIENT_FULL_AT = Date.now(); S = blank(); Object.assign(S.resto, data.resto||{}); S.cats = data.cats||[]; S.menu = data.menu||[]; CLIENT.last = ''; }
+    if(full){ if(!CLIENT.photos){ try{ const ph = await sb.rpc('xool_client_photos', {p_slug:SLUG}); CLIENT.photos = (ph && ph.data) || {}; }catch(x){ CLIENT.photos = {}; } } const op = await sb.rpc('xool_client_ouvert', {p_slug:SLUG}); CLIENT.closed = op && op.data===false; CLIENT_FULL_AT = Date.now(); S = blank(); Object.assign(S.resto, data.resto||{}); S.cats = data.cats||[]; S.menu = data.menu||[]; CLIENT.last = ''; if(CLIENT.paylink) S.resto.waveLink = CLIENT.paylink; else { await loadPayLink(); CLIENT.paylink = S.resto.waveLink || ''; } }
     S.photos = CLIENT.photos || {}; S.tables = [data.table]; S.orders = data.orders||[]; S.bills = data.bill ? [data.bill] : [];
     CLIENT.ready = true; CLIENT.err = ''; render();
   }catch(e){ if(!CLIENT.ready){ CLIENT.err = errText(e); render(); } }

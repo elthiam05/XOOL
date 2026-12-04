@@ -1,6 +1,6 @@
 // Xool : fonctionne même sans internet (l'appli et sa bibliothèque restent sur le téléphone)
-const C='xool-v3';
-const SHELL=['./','index.html','app.js?v=7','config.js?v=2','Bricolage.ttf','Figtree.ttf','manifest.webmanifest','icon-192.png','apple-touch-icon.png'];
+const C='xool-v4';
+const SHELL=['./','index.html','app.js?v=8','config.js?v=2','Bricolage.ttf','Figtree.ttf','manifest.webmanifest','icon-192.png','apple-touch-icon.png'];
 const LIB=['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.93.0/dist/umd/supabase.js','https://unpkg.com/@supabase/supabase-js@2.93.0/dist/umd/supabase.js'];
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(async c=>{
   await Promise.all(SHELL.map(u=>c.add(u).catch(()=>{})));
