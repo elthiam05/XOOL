@@ -37,8 +37,14 @@ function notifyPatron(title, body){ if(!notifOn()) return; try{ if('Notification
 /* ---------- Routage ---------- */
 function view(){ const h = location.hash.replace(/^#\/?/, ''); const [v, a] = h.split('/'); return {v:v||'', a}; }
 window.addEventListener('hashchange', ()=>{ closeSheet(); render(); });
-let ME = (()=>{ try{ return JSON.parse(sessionStorage.getItem('xool-me')); }catch(e){ return null; } })();
-function setMe(m){ ME = m; try{ m ? sessionStorage.setItem('xool-me', JSON.stringify(m)) : sessionStorage.removeItem('xool-me'); }catch(e){} }
+let ME = (()=>{ try{ return JSON.parse(localStorage.getItem('xool-me') || sessionStorage.getItem('xool-me')); }catch(e){ return null; } })();
+var KEEPME = true;
+function setMe(m, keep){ ME = m; try{ localStorage.removeItem('xool-me'); sessionStorage.removeItem('xool-me'); if(m) (keep ? localStorage : sessionStorage).setItem('xool-me', JSON.stringify(m)); }catch(e){} }
+function keepAccount(){ try{ return localStorage.getItem('xool-keep') !== '0'; }catch(e){ return true; } }
+var XSTORE = { getItem:k=>{ try{ return (keepAccount()?localStorage:sessionStorage).getItem(k); }catch(e){ return null; } },
+  setItem:(k,v)=>{ try{ (keepAccount()?localStorage:sessionStorage).setItem(k,v); }catch(e){} },
+  removeItem:k=>{ try{ localStorage.removeItem(k); sessionStorage.removeItem(k); }catch(e){} } };
+const keepBox = (attr, on, txt) => `<label class="keep"><input type="checkbox" ${attr} ${on?'checked':''}><span>${txt||'Rester connecté sur cet appareil'}</span></label>`;
 let TAB = {};
 var ADMIN = (()=>{ try{ return sessionStorage.getItem('xool-admin')==='1'; }catch(e){ return false; } })();
 var APIN = '';
@@ -160,6 +166,7 @@ function renderLogin(root, v){
     ${v==='patron'?'':`<div class="people">${list.map(s=>`<button class="person ${PICK===s.id?'on':''}" data-pick="${s.id}"><span class="av">${initials(s.name)}</span><span><b>${esc(s.name)}</b><small>${roleLabel(s.role)}</small></span></button>`).join('')}</div>`}
     <div class="pin">${[0,1,2,3].map(i=>`<i class="${PIN.length>i?'f':''}"></i>`).join('')}</div>
     <div class="pad">${[1,2,3,4,5,6,7,8,9,'',0,'⌫'].map(k=>k===''?'<span></span>':`<button data-key="${k}">${k}</button>`).join('')}</div>
+    ${keepBox('data-keepme', KEEPME)}
     <p style="text-align:center;margin-top:16px"><a href="#/" style="color:#AEB6C6">Retour</a></p>
   </div></div>`;
 }
@@ -169,7 +176,7 @@ function pressKey(k){
   if(!PICK){ toast('Choisissez d’abord votre nom'); return; }
   PIN += k; if(PIN.length < 4) return render();
   const s = staff(PICK);
-  if(s && s.pin === PIN){ setMe({id:s.id, name:s.name, role:s.role}); log('login', `${s.name} (${roleLabel(s.role)}) s’est connecté`); PIN=''; PICK=null; TAB = {}; save();
+  if(s && s.pin === PIN){ setMe({id:s.id, name:s.name, role:s.role}, KEEPME); log('login', `${s.name} (${roleLabel(s.role)}) s’est connecté`); PIN=''; PICK=null; TAB = {}; save();
     if('Notification' in window && Notification.permission==='default' && notifOn()) try{ Notification.requestPermission(); }catch(e){} }
   else { PIN = ''; render(); toast('Code incorrect'); if(v==='staff') log('alert', `Code incorrect tapé pour ${s?.name||'?'}`); }
 }
@@ -1085,7 +1092,7 @@ async function getSb(){
   if(sb) return sb;
   if(!(window.supabase && window.supabase.createClient)) for(const u of LIBS){ try{ await loadScript(u); if(window.supabase && window.supabase.createClient) break; }catch(e){} }
   if(!(window.supabase && window.supabase.createClient)) throw new Error('Failed to fetch');
-  sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, {auth:{persistSession:true, autoRefreshToken:true, detectSessionInUrl:true, flowType:'implicit'}});
+  sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, {auth:{persistSession:true, autoRefreshToken:true, detectSessionInUrl:true, flowType:'implicit', storage:XSTORE}});
   return sb;
 }
 function errText(e){
@@ -1245,6 +1252,7 @@ function renderGate(root){
     : `<form id="${signup?'signupForm':'loginForm'}" class="grid">
       <div><label for="le">E-mail du restaurant</label><input id="le" name="email" type="email" required autocomplete="username"></div>
       <div><label for="lp">Mot de passe</label><input id="lp" name="password" type="password" required minlength="6" autocomplete="${signup?'new-password':'current-password'}"></div>
+      ${signup ? '' : keepBox('name="keep" value="1"', keepAccount())}
       <button class="btn acc block" type="submit">${signup ? 'Créer le compte' : 'Se connecter'}</button></form>
       <p style="text-align:center;margin-top:14px"><button class="lnk" data-gate="${signup?'login':'signup'}">${signup ? 'J’ai déjà un compte' : 'Installer un nouveau restaurant'}</button></p>${signup?'':'<p style="text-align:center;margin-top:6px"><button class="lnk" data-gate="forgot" style="color:#AEB6C6">Mot de passe oublié ?</button></p>'}`}
     ${LIVE.err?`<p style="color:#FF8A7A;text-align:center">${esc(LIVE.err)}</p>`:''}
@@ -1257,8 +1265,8 @@ document.addEventListener('submit', async e=>{
   const btn = f.querySelector('button[type=submit]'); if(btn){ btn.disabled = true; btn.textContent = 'Un instant…'; }
   try{
     await getSb();
-    if(f.id==='loginForm'){ const {error} = await sb.auth.signInWithPassword({email:d.email.trim(), password:d.password}); if(error) throw error; return afterAuth(); }
-    if(f.id==='signupForm'){ const {data, error} = await sb.auth.signUp({email:d.email.trim(), password:d.password}); if(error) throw error;
+    if(f.id==='loginForm'){ try{ localStorage.setItem('xool-keep', d.keep ? '1' : '0'); }catch(x){} const {error} = await sb.auth.signInWithPassword({email:d.email.trim(), password:d.password}); if(error) throw error; return afterAuth(); }
+    if(f.id==='signupForm'){ try{ localStorage.setItem('xool-keep','1'); }catch(x){} const {data, error} = await sb.auth.signUp({email:d.email.trim(), password:d.password}); if(error) throw error;
       if(!data.session) throw new Error('Email not confirmed'); GATE = 'create'; return render(); }
     if(f.id==='createForm'){ await createResto(d); return; }
     if(f.id==='forgotForm'){ await sendReset(String(d.email).trim()); GATE = 'forgotsent'; return render(); }
@@ -1289,7 +1297,7 @@ async function afterAuth(){
     const r = Array.isArray(data) ? data[0] : data;
     if(!r){ LIVE.busy = false; GATE = 'create'; return render(); }
     LIVE.resto = r; LIVE.slug = r.slug;
-    await loadAll(); subscribe(); restoSubscribe(); LIVE.ready = true; LIVE.busy = false; render(); aboReminder();
+    await loadAll(); if(ME){ const me = (S.staff||[]).find(x=>x.id===ME.id); if(!me) setMe(null); else if(me.role!==ME.role || me.name!==ME.name) setMe({id:me.id, name:me.name, role:me.role}, !!localStorage.getItem('xool-me')); } subscribe(); restoSubscribe(); LIVE.ready = true; LIVE.busy = false; render(); aboReminder();
   }catch(e){ LIVE.busy = false; LIVE.err = errText(e); render(); }
 }
 async function liveSignOut(){
@@ -1352,3 +1360,5 @@ async function clientFlag(n, flag){ await getSb(); const {error} = await sb.rpc(
 })();
 window.addEventListener('hashchange', ()=>{ if(view().v==='table' && !CLIENT.timer) location.reload(); });
 if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
+
+document.addEventListener('change', e=>{ if(e.target.matches && e.target.matches('[data-keepme]')) KEEPME = e.target.checked; });

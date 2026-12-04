@@ -19,28 +19,33 @@ function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} 
 let TAB = 'home';
 const PKEY = 'qg-boss-pin';
 async function hash(p){ const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('qg-elthiam:'+p)); return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join(''); }
-let UNLOCKED = false, PIN = '', PIN1 = null;
+const KKEY = 'qg-boss-keep';
+const qgKeep = () => { try{ return localStorage.getItem(KKEY)==='1'; }catch(e){ return false; } };
+let KEEP = true;
+let UNLOCKED = qgKeep() && !!localStorage.getItem(PKEY), PIN = '', PIN1 = null;
 function lockScreen(){
   const has = !!localStorage.getItem(PKEY);
   const title = has ? 'Ton code secret' : (PIN1===null ? 'Choisis ton code secret' : 'Confirme ton code');
   $('#root').innerHTML = `<div class="lock"><span class="crown big2">ET</span><h1>Le QG du Boss</h1><p>${title}</p>
     <div class="dots">${[0,1,2,3].map(i=>`<i class="${PIN.length>i?'f':''}"></i>`).join('')}</div>
     <div class="pad">${[1,2,3,4,5,6,7,8,9,'',0,'⌫'].map(k=>k===''?'<span></span>':`<button data-k="${k}">${k}</button>`).join('')}</div>
+    <label class="chk" style="color:var(--ink,#fff);margin-top:14px"><input type="checkbox" data-keep ${KEEP?'checked':''} style="width:22px;height:22px"> Rester connecté sur cet appareil</label>
     ${has?'':'<p class="muted" style="font-size:.85rem;max-width:280px;text-align:center">Ce code protège tes chiffres sur cet appareil. Ne l’oublie pas.</p>'}</div>`;
 }
 async function pinKey(k){
   if(k==='⌫') PIN = PIN.slice(0,-1); else if(PIN.length<4) PIN += k;
   if(PIN.length===4){
     const saved = localStorage.getItem(PKEY), h = await hash(PIN);
-    if(saved){ if(h===saved){ UNLOCKED = true; PIN=''; return render(); } toast('Code incorrect'); }
+    if(saved){ if(h===saved){ try{ localStorage.setItem(KKEY, KEEP?'1':'0'); }catch(e){} UNLOCKED = true; PIN=''; return render(); } toast('Code incorrect'); }
     else if(PIN1===null){ PIN1 = PIN; }
-    else if(PIN1===PIN){ localStorage.setItem(PKEY, h); UNLOCKED = true; PIN=''; PIN1=null; toast('Code enregistré 🔒'); return render(); }
+    else if(PIN1===PIN){ localStorage.setItem(PKEY, h); try{ localStorage.setItem(KKEY, KEEP?'1':'0'); }catch(e){} UNLOCKED = true; PIN=''; PIN1=null; toast('Code enregistré 🔒'); return render(); }
     else { PIN1 = null; toast('Les codes ne correspondent pas'); }
     PIN = '';
   }
   lockScreen();
 }
-document.addEventListener('visibilitychange', ()=>{ if(document.hidden && UNLOCKED){ UNLOCKED = false; PIN=''; closeSheet(); lockScreen(); } });
+document.addEventListener('change', e=>{ if(e.target.matches && e.target.matches('[data-keep]')) KEEP = e.target.checked; });
+document.addEventListener('visibilitychange', ()=>{ if(document.hidden && UNLOCKED && !qgKeep()){ UNLOCKED = false; PIN=''; closeSheet(); lockScreen(); } });
 
 function toast(m){ const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(()=>t.classList.remove('show'), 2400); }
 function sheet(title, html){ $('#sheet').innerHTML = `<div class="sh"><h2>${title}</h2><button class="x" data-close>×</button></div>${html}`; $('#sheet').classList.add('show'); $('#scrim').classList.add('show'); }
@@ -178,7 +183,7 @@ const ORDER = ['devis','tournage','montage','livre','paye'];
 document.addEventListener('click', e=>{
   const t = e.target.closest('button'); if(!t) return; const d = t.dataset;
   if(d.k!==undefined) return pinKey(d.k);
-  if('lock' in d){ UNLOCKED=false; return lockScreen(); }
+  if('lock' in d){ try{ localStorage.setItem(KKEY,'0'); }catch(e){} UNLOCKED=false; return lockScreen(); }
   if('close' in d) return closeSheet();
   if(d.tab){ TAB = d.tab; render(); window.scrollTo(0,0); return; }
   if('export' in d){ const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S,null,1)],{type:'application/json'})); a.download = `qg-boss-${new Date().toISOString().slice(0,10)}.json`; a.click(); toast('Sauvegarde téléchargée'); return; }
