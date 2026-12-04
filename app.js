@@ -118,13 +118,28 @@ function renderClient(n, root){
   </div>
   ${cnt ? `<div class="cartbar"><button class="btn acc" data-cart><span>Voir ma commande · ${cnt}</span><b class="num">${F(tot)}</b></button></div>` : ''}`;
 }
+/* ---------- Paiement direct Wave / Orange Money (niveau 1 : lien de paiement) ---------- */
+function waveURL(amount){ const L = String(S.resto.waveLink||'').trim(); if(!L) return '';
+  try{ const u = new URL(L); if(u.protocol!=='https:' || u.hostname!=='pay.wave.com') return ''; if(amount>0) u.searchParams.set('amount', String(Math.round(amount))); return u.toString(); }catch(e){ return ''; } }
+function payButtons(amount){
+  const w = waveURL(amount), om = String(S.resto.om||'').trim();
+  if(!w && !om) return '';
+  return `<div class="paybox">${w?`<a class="btn wavebtn block" href="${esc(w)}" target="_blank" rel="noopener">🌊 Payer ${F(amount)} avec Wave</a>`:''}
+    ${om?`<button class="btn ombtn block" data-omcopy="${esc(om)}">🟠 Orange Money : copier le numéro ${esc(om)}</button>`:''}
+    <p class="muted" style="font-size:.8rem;margin:8px 0 0;text-align:center">${w?'Wave s’ouvre avec le montant. ':''}Après le paiement, montrez la confirmation au serveur : il valide et votre reçu arrive ici.</p></div>`;
+}
+async function loadPayLink(){ try{ if(S.resto.waveLink) return; const {data, error} = await sb.rpc('xool_client_paylink', {p_slug:SLUG}); if(!error && data) S.resto.waveLink = data; }catch(e){} }
+document.addEventListener('click', e=>{ const b = e.target.closest('[data-omcopy]'); if(!b) return; const v = b.dataset.omcopy;
+  const ok = () => toast('Numéro copié ✓ Ouvrez Orange Money (ou Max it) et payez ce numéro');
+  try{ navigator.clipboard.writeText(v.replace(/\s+/g,'')).then(ok, ()=>toast('Numéro Orange Money : ' + v)); }catch(x){ toast('Numéro Orange Money : ' + v); } });
 function clientBill(n){
   const t = table(n); const os = sessOrders(t.session).filter(o=>o.status!=='attente');
   const lines = mergeLines(os), tot = lines.reduce((s,l)=>s+l.qty*l.price,0);
   return `<div class="receipt" style="margin-top:14px;box-shadow:none;border:1px solid var(--line)"><div class="row"><b>Votre addition</b><span class="chip blue">Table ${n}</span></div>
     ${lines.map(l=>`<div class="rl"><span>${l.qty}× ${esc(l.name)}</span><b class="num">${F(l.qty*l.price)}</b></div>`).join('')}
     <div class="tot"><span>Total</span><span class="num">${F(tot)}</span></div>
-    <p class="muted" style="font-size:.85rem;margin:10px 0 0">Payez en espèces au serveur, ou par <b>Wave ${esc(S.resto.wave)}</b> / <b>Orange Money ${esc(S.resto.om)}</b> (numéros du restaurant uniquement). Votre reçu s’affichera ici.</p></div>`;
+    ${payButtons(tot)}
+    <p class="muted" style="font-size:.85rem;margin:10px 0 0">Payez en espèces au serveur${S.resto.wave||S.resto.om?', ou par '+[S.resto.wave?`<b>Wave ${esc(S.resto.wave)}</b>`:'', S.resto.om?`<b>Orange Money ${esc(S.resto.om)}</b>`:''].filter(Boolean).join(' / ')+' (numéros du restaurant uniquement)':''}. Votre reçu s’affichera ici.</p></div>`;
 }
 function clientReceipt(b){
   const waTxt = `Reçu ${S.resto.name} · Table ${b.table} · ${new Date(b.at).toLocaleString('fr-FR')}\n` + b.lines.map(l=>`${l.qty}× ${l.name} : ${F(l.qty*l.price)}`).join('\n') + (b.discount?`\nRemise : -${F(b.discount)}`:'') + `\nTotal payé : ${F(b.total)} (${MODES[b.mode]})\nReçu n° ${b.no}`;
@@ -133,7 +148,8 @@ function clientReceipt(b){
     ${b.discount?`<div class="rl"><span>Remise</span><b class="num">-${F(b.discount)}</b></div>`:''}
     <div class="tot"><span>Total</span><span class="num">${F(b.total)}</span></div>
     <div class="muted" style="font-size:.85rem">Payé par ${MODES[b.mode]} · Merci et à bientôt !</div>
-    <a class="btn ok block" style="margin-top:12px" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(waTxt)}">Recevoir mon reçu sur WhatsApp</a></div>`;
+    <button class="btn acc block" style="margin-top:12px" data-rimg="${b.id}">📸 Enregistrer mon reçu dans mes photos</button>
+    <a class="btn ghost block" style="margin-top:8px" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(waTxt)}">Recevoir mon reçu sur WhatsApp</a></div>`;
 }
 function mergeLines(os){ const m = {}; os.forEach(o=>o.items.forEach(i=>{ const k = i.id+'|'+i.price; m[k] = m[k] || {id:i.id, name:i.name, price:i.price, qty:0}; m[k].qty += i.qty; })); return Object.values(m); }
 function openCart(n){
@@ -292,9 +308,11 @@ function openBill(n){
     <label style="margin-top:14px">Le client paie par</label>
     <div class="two" style="grid-template-columns:repeat(3,1fr)">${Object.entries(MODES).map(([k,l])=>`<button class="btn ${PAY.mode===k?'':'ghost'} sm" data-pmode="${k}">${l}</button>`).join('')}</div>
     ${PAY.mode!=='cash'?`<p class="card" style="box-shadow:none;background:var(--blues);margin:10px 0 0;font-size:.9rem">Le client paie sur le numéro <b>${PAY.mode==='wave'?'Wave '+esc(S.resto.wave):'Orange Money '+esc(S.resto.om)}</b> du restaurant. Vérifiez le message de confirmation avant de valider.</p>`:''}
+    ${PAY.mode==='wave' && waveURL(tot-disc) ? `<div style="text-align:center;margin-top:12px"><div data-qrurl="${esc(waveURL(tot-disc))}" data-size="190" style="display:inline-block;background:#fff;padding:10px;border-radius:14px"></div><p class="muted" style="font-size:.85rem;margin:6px 0 0">Le client scanne ce code avec l’appareil photo : Wave s’ouvre avec ${F(tot-disc)}.</p></div>` : ''}
     <label for="pdisc" style="margin-top:12px">Remise (facultatif)</label><input id="pdisc" type="number" min="0" step="100" value="${disc||''}" placeholder="0">
     <p class="muted" style="font-size:.82rem">Toute remise est signée à votre nom et signalée au patron${disc>=S.resto.approvalLimit?' ; celle-ci devra être validée par lui':''}.</p>
     <button class="btn ok block" data-paid="${n}">Encaisser ${F(tot-disc)} · ${MODES[PAY.mode]}</button>`);
+  drawQRs();
 }
 function doPay(n){
   const t = table(n); const os = sessOrders(t.session).filter(o=>o.status!=='attente'); const lines = mergeLines(os); const tot = lines.reduce((s,l)=>s+l.qty*l.price,0);
@@ -307,6 +325,9 @@ function doPay(n){
   log('pay', `Table ${n} payée ${F(b.total)} en ${MODES[b.mode]} par ${ME.name}`);
   Object.assign(t, {open:false, by:null, at:null, call:false, bill:false, session:null});
   PAY = {}; closeSheet(); save(); toast('Payé ✓ Reçu envoyé sur le téléphone du client');
+  openSheet(`Payé ✓ · ${F(b.total)}`, `<p style="margin-top:0">Le reçu <b>${b.no}</b> s’affiche sur le téléphone du client s’il a commandé avec le QR code.</p>
+    <p class="muted" style="font-size:.9rem">Client sans QR ? Montrez-lui le reçu ou envoyez-le en image sur son WhatsApp.</p>
+    <button class="btn acc block" data-rimg="${b.id}">📸 Reçu en image</button><button class="btn ghost block" style="margin-top:8px" data-close>Terminer</button>`);
 }
 
 /* Dépenses (caisse et patron) */
@@ -445,7 +466,7 @@ function viewTablesReadonly(){ return viewTables().replace(/<div class="ph">[\s\
 function pReceipts(){
   const bs = S.bills.slice().sort((a,b)=>b.at-a.at).slice(0,80);
   return `<div class="ph"><h1>Reçus clients</h1><p>Tous les reçus électroniques, archivés.</p></div>
-  <div class="card">${bs.length?bs.map(b=>`<div class="row" style="padding:10px 0;border-bottom:1px solid #F0ECE4"><span><b>${b.no}</b> · Table ${b.table}<br><span class="muted" style="font-size:.8rem">${new Date(b.at).toLocaleString('fr-FR')} · ${esc(staff(b.by)?.name||'')} · ${MODES[b.mode]}${b.discount?` · <span style="color:var(--bad)">remise ${F(b.discount)}</span>`:''}</span></span><b class="num">${F(b.total)}</b></div>`).join(''):'<div class="empty">Aucun reçu pour le moment.</div>'}</div>`;
+  <div class="card">${bs.length?bs.map(b=>`<div class="row" style="padding:10px 0;border-bottom:1px solid #F0ECE4"><span><b>${b.no}</b> · ${b.dlv?esc(b.dlv):'Table '+b.table}<br><span class="muted" style="font-size:.8rem">${new Date(b.at).toLocaleString('fr-FR')} · ${esc(staff(b.by)?.name||'')} · ${MODES[b.mode]}${b.discount?` · <span style="color:var(--bad)">remise ${F(b.discount)}</span>`:''}</span></span><span style="display:flex;gap:8px;align-items:center"><b class="num">${F(b.total)}</b><button class="btn sm ghost" data-rimg="${b.id}" title="Reçu en image">📸</button></span></div>`).join(''):'<div class="empty">Aucun reçu pour le moment.</div>'}</div>`;
 }
 function reportData(){ const s = todayStats(); return s; }
 function pReport(){
@@ -481,6 +502,8 @@ function pSettings(){
   <div class="card"><h2 style="font-size:1.1rem;margin-bottom:10px">Le restaurant</h2><form id="restoForm" class="grid">
     <div><label for="rn">Nom</label><input id="rn" name="name" value="${esc(S.resto.name)}"></div><div class="two"><div><label for="rt">Slogan (facultatif)</label><input id="rt" name="tagline" maxlength="60" value="${esc(S.resto.tagline||'')}" placeholder="Ex. Pizzas au feu de bois"></div><div><label for="rpl">Quartier</label><input id="rpl" name="place" maxlength="60" value="${esc(S.resto.place||'')}"></div></div>
     <div class="two"><div><label for="rw">Wave du restaurant</label><input id="rw" name="wave" value="${esc(S.resto.wave)}"></div><div><label for="ro">Orange Money du restaurant</label><input id="ro" name="om" value="${esc(S.resto.om)}"></div></div>
+    <div><label for="rwl">🌊 Lien de paiement Wave Business (facultatif)</label><input id="rwl" name="waveLink" type="url" inputmode="url" value="${esc(S.resto.waveLink||'')}" placeholder="https://pay.wave.com/…">
+      <small class="muted" style="display:block;margin-top:4px">Dans votre appli Wave Business, copiez votre lien de paiement et collez-le ici. Vos clients auront un bouton « Payer avec Wave » avec le montant déjà rempli.</small></div>
     <div class="two"><div><label for="rl">Validation patron au-delà de (F)</label><input id="rl" name="approvalLimit" type="number" min="0" step="500" value="${S.resto.approvalLimit}"></div><div><label for="re">E-mail du rapport</label><input id="re" name="email" type="email" value="${esc(S.resto.email)}"></div></div>
     <button class="btn" type="submit">Enregistrer</button></form></div>
   <div class="card"><h2 style="font-size:1.1rem;margin-bottom:6px">La carte</h2><p class="muted" style="margin-top:0;font-size:.88rem">Touchez « Modifier » pour changer un plat ou son prix. « Indispo » le cache du menu client.</p>
@@ -503,7 +526,7 @@ function pSettings(){
 const tableURL = n => location.origin + location.pathname + '?r=' + encodeURIComponent(LIVE.slug||'') + '#/table/' + n;
 function drawQRs(){
   const boxes = document.querySelectorAll('[data-qr], [data-qrurl]'); if(!boxes.length) return;
-  const go = () => boxes.forEach(b=>{ if(b.dataset.done) return; b.dataset.done = 1; try{ new QRCode(b, {text:b.dataset.qrurl || tableURL(b.dataset.qr), width:120, height:120, colorDark:'#0E1726', colorLight:'#ffffff'}); }catch(e){ b.innerHTML = `<div class="muted" style="font-size:.7rem;word-break:break-all">${esc(b.dataset.qrurl || tableURL(b.dataset.qr))}</div>`; } });
+  const go = () => boxes.forEach(b=>{ if(b.dataset.done) return; b.dataset.done = 1; try{ const sz = +b.dataset.size || 120; new QRCode(b, {text:b.dataset.qrurl || tableURL(b.dataset.qr), width:sz, height:sz, colorDark:'#0E1726', colorLight:'#ffffff'}); }catch(e){ b.innerHTML = `<div class="muted" style="font-size:.7rem;word-break:break-all">${esc(b.dataset.qrurl || tableURL(b.dataset.qr))}</div>`; } });
   if(window.QRCode) return go();
   const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js'; s.onload = go; s.onerror = go; document.head.appendChild(s);
 }
@@ -576,7 +599,7 @@ document.addEventListener('submit', e=>{
     if(!PHOTO) notifyPatron('Dépense sans reçu', `${d.cat} ${F(amount)} · ${ME.name}`);
     PHOTO = null; save(); toast('Dépense enregistrée'); return; }
   if(f.id==='closeForm'){ if(!confirm('Vous confirmez ces montants ? Ils ne pourront plus être modifiés.')) return; return doClose(d); }
-  if(f.id==='restoForm'){ Object.assign(S.resto, {name:String(d.name||'').trim()||S.resto.name, tagline:String(d.tagline||'').trim(), place:String(d.place||'').trim(), wave:d.wave, om:d.om, approvalLimit:Math.max(0, +d.approvalLimit||0), email:d.email}); save(); toast('Réglages enregistrés'); return; }
+  if(f.id==='restoForm'){ const wl = String(d.waveLink||'').trim(); if(wl && !/^https:\/\/pay\.wave\.com\//.test(wl)) return toast('Le lien Wave doit commencer par https://pay.wave.com/'); Object.assign(S.resto, {name:String(d.name||'').trim()||S.resto.name, tagline:String(d.tagline||'').trim(), place:String(d.place||'').trim(), wave:d.wave, om:d.om, waveLink:String(d.waveLink||'').trim(), approvalLimit:Math.max(0, +d.approvalLimit||0), email:d.email}); save(); toast('Réglages enregistrés'); return; }
   if(f.id==='staffForm'){ const name = String(d.name||'').trim(); if(!name) return; let pin; do{ pin = String(Math.floor(1000+Math.random()*9000)); }while(S.staff.some(s=>s.pin===pin));
     S.staff.push({id:uid(), name, role:d.role, pin}); save(); toast(`${name} ajouté · code ${pin}`); return; }
 });
@@ -714,9 +737,10 @@ document.addEventListener('click', e=>{
   if(d.dpay){ const [id, mode] = d.dpay.split('|'); const o = S.orders.find(x=>x.id===id); if(!o || o.dlv.state==='livree') return closeSheet();
     const lines = mergeLines([o]); if(o.dlv.fee) lines.push({name:'Livraison', price:o.dlv.fee, qty:1});
     const sub = lines.reduce((s,l)=>s+l.qty*l.price,0);
-    S.bills.push({id:uid(), no:'R'+String(S.bills.length+1).padStart(4,'0'), table:0, dlv:o.dlv.name, session:'dlv-'+o.id, lines, sub, discount:0, total:sub, mode, by:ME.id, at:now()});
-    stockSale(lines); o.dlv.state = 'livree'; o.hist.push({t:now(), s:(o.dlv.mode==='emporter'?'Remise et payée (':'Livrée et payée (')+MODES[mode]+') : '+ME.name});
-    log('pay', `${o.dlv.mode==='emporter'?'À emporter':'Livraison'} ${o.dlv.name} payée ${F(sub)} en ${MODES[mode]} à ${ME.name}`); closeSheet(); save(); toast('Encaissé ✓'); return; }
+    const nb = {id:uid(), no:'R'+String(S.bills.length+1).padStart(4,'0'), table:0, dlv:o.dlv.name, session:'dlv-'+o.id, lines, sub, discount:0, total:sub, mode, by:ME.id, at:now()}; S.bills.push(nb);
+    stockSale(lines); o.dlv.state = 'livree'; o.dlv.paid = mode; o.dlv.paidAt = nb.at; o.dlv.no = nb.no; o.hist.push({t:now(), s:(o.dlv.mode==='emporter'?'Remise et payée (':'Livrée et payée (')+MODES[mode]+') : '+ME.name});
+    log('pay', `${o.dlv.mode==='emporter'?'À emporter':'Livraison'} ${o.dlv.name} payée ${F(sub)} en ${MODES[mode]} à ${ME.name}`); closeSheet(); save(); toast('Encaissé ✓');
+    openSheet(`Encaissé ✓ · ${F(sub)}`, `<p style="margin-top:0">Le client voit son reçu sur sa page de suivi de commande.</p><button class="btn acc block" data-rimg="${nb.id}">📸 Reçu en image (à envoyer au client)</button><button class="btn ghost block" style="margin-top:8px" data-close>Terminer</button>`); return; }
 });
 document.addEventListener('submit', e=>{
   if(e.target.id!=='dlvForm') return; e.preventDefault(); e.stopImmediatePropagation();
@@ -996,7 +1020,7 @@ async function shopLoad(){
     S = blank(); Object.assign(S.resto, data.resto||{}); S.cats = data.cats||[]; S.menu = data.menu||[]; SHOP.open = !!data.open; SHOP.ready = true; SHOP.err = '';
     if(!S.resto.delivery) SHOP.mode = 'emporter';
     const ph = await sb.rpc('xool_client_photos', {p_slug:SLUG}); if(ph && ph.data) S.photos = ph.data;
-    render(); shopPoll();
+    await loadPayLink(); render(); shopPoll();
   }catch(e){ SHOP.err = errText(e); render(); }
 }
 async function shopPoll(){
@@ -1026,7 +1050,9 @@ function renderShop(root){
     <p class="tp">${SHOP.open ? `À emporter${S.resto.delivery?` ou en livraison${S.resto.dfee?` (${F(S.resto.dfee)})`:''}`:''} · vous payez à la réception` : 'Les commandes en ligne sont fermées pour le moment.'}</p></div></header>
   <div class="wrap">
     ${tracks.map(x=>{ const o = SHOP.st[x.id]; const st = shopStatus(o); return `<div class="card" style="margin-top:14px"><div class="row"><b>Votre commande${o?` · ${F(o.items.reduce((s,i)=>s+i.qty*i.price,0)+(o.dlv.fee||0))}`:''}</b><span class="chip ${st[1]}">${st[0]}</span></div>${o?`<div class="muted" style="font-size:.85rem;margin-top:6px">${o.items.map(i=>`${i.qty}× ${esc(i.name)}`).join(', ')}</div>`:''}
-      ${st[2]?`<div class="track">${[1,2,3,4].map(k=>`<span class="${st[2]>=k?'on':''}"></span>`).join('')}</div><div class="tl"><span>Confirmée</span><span>Préparation</span><span>Prête</span><span>${o&&o.dlv.mode==='emporter'?'Récupérée':'Livrée'}</span></div>`:''}</div>`; }).join('')}
+      ${st[2]?`<div class="track">${[1,2,3,4].map(k=>`<span class="${st[2]>=k?'on':''}"></span>`).join('')}</div><div class="tl"><span>Confirmée</span><span>Préparation</span><span>Prête</span><span>${o&&o.dlv.mode==='emporter'?'Récupérée':'Livrée'}</span></div>`:''}
+      ${o && o.dlv && !o.dlv.paid && !['refusee','annulee'].includes(o.status) && o.dlv.state!=='livree' ? payButtons(o.items.reduce((s,i)=>s+i.qty*i.price,0)+(o.dlv.fee||0)).replace('montrez la confirmation au serveur : il valide','montrez la confirmation au livreur ou au comptoir : il valide') : ''}
+      ${o && o.dlv && o.dlv.state==='livree' && o.dlv.paid ? `<button class="btn acc block" style="margin-top:12px" data-srimg="${esc(x.id)}">📸 Enregistrer mon reçu dans mes photos</button>` : ''}</div>`; }).join('')}
     ${SHOP.open ? `<nav class="cats" aria-label="Catégories">${S.cats.map(c=>`<button class="${c===cat?'on':''}" data-cat="${esc(c)}">${esc(c)}</button>`).join('')}</nav>
     <h2 class="cat-t">${esc(cat||'')}</h2>
     <div class="items">${S.menu.filter(m=>m.cat===cat && !m.off).map(m=>`
@@ -1146,14 +1172,27 @@ function applyRow(kind, id, data, del){
 function sortAll(){ S.events.sort((a,b)=>b.at-a.at); S.approvals.sort((a,b)=>b.at-a.at); ['orders','bills','expenses','closings'].forEach(k=>S[k].sort((a,b)=>a.at-b.at)); }
 
 /* ---------- Envoi des changements (seulement ce qui a changé) ---------- */
-function queueSync(){ if(!LIVE.ready) return; clearTimeout(SYNC_T); SYNC_T = setTimeout(pushSync, 120); }
-async function pushSync(){
-  if(SYNCING){ SYNC_T = setTimeout(pushSync, 300); return; }
+function queueSync(){ if(!LIVE.ready) return; cacheSoon(); clearTimeout(SYNC_T); SYNC_T = setTimeout(pushSync, 120); }
+/* Mémoire locale du téléphone (IndexedDB) : l'appli continue sans internet */
+const IDB = (()=>{ let p = null; const db = () => p || (p = new Promise((ok, ko)=>{ const r = indexedDB.open('xool', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); }));
+  const tx = (mode, fn) => db().then(d=>new Promise((ok, ko)=>{ const t = d.transaction('kv', mode); const q = fn(t.objectStore('kv')); t.oncomplete = () => ok(q && q.result); t.onerror = () => ko(t.error); })).catch(()=>null);
+  return {get:k=>tx('readonly', st=>st.get(k)), set:(k, v)=>tx('readwrite', st=>st.put(v, k)), del:k=>tx('readwrite', st=>st.delete(k))}; })();
+let CACHE_T = null;
+function cacheSoon(){ if(!LIVE.ready || LIVE.admin || !LIVE.resto || !LIVE.user) return; clearTimeout(CACHE_T); CACHE_T = setTimeout(()=>{ try{ IDB.set('cache', JSON.parse(JSON.stringify({uid:LIVE.user.id, resto:LIVE.resto, S, SNAP, at:now()}))); }catch(e){} }, 400); }
+function pendingCount(){ const d = diffRows(); return d.up.length + d.del.length; }
+const isNetErr = e => /Failed to fetch|NetworkError|network|Load failed|fetch|Retryable|timeout/i.test(String((e && (e.name+' '+e.message)) || e || ''));
+function diffRows(){
   const rows = toRows(), seen = new Set(), up = [], del = [];
   const okK = abo().state==='ok' ? null : ['resto','menu','staff','table','event','stock','photo'];
   rows.forEach(r=>{ const k = r.kind+'|'+r.id, j = JSON.stringify(r.data); seen.add(k); if(okK && !okK.includes(r.kind)) return; if(SNAP[k]!==j) up.push({r, k, j}); });
   Object.keys(SNAP).forEach(k=>{ if(!seen.has(k) && (!okK || ['menu','table','event','stock','photo'].includes(k.split('|')[0]))) del.push(k); });
-  if(!up.length && !del.length) return setNet(true);
+  return {up, del};
+}
+async function pushSync(){
+  if(!LIVE.resto || !sb) return false;
+  if(SYNCING){ SYNC_T = setTimeout(pushSync, 300); return false; }
+  const {up, del} = diffRows();
+  if(!up.length && !del.length){ if(!LIVE.offline) setNet(true); return true; }
   SYNCING = true;
   try{
     for(let i=0; i<up.length; i+=40){
@@ -1162,10 +1201,21 @@ async function pushSync(){
       if(error) throw error; part.forEach(x=>SNAP[x.k] = x.j);
     }
     for(const k of del){ const [kind, id] = k.split('|'); const {error} = await sb.from('docs').delete().match({resto_id:LIVE.resto.id, kind, id}); if(error) throw error; delete SNAP[k]; }
-    setNet(true);
-  }catch(e){ setNet(false); SYNC_T = setTimeout(pushSync, 5000); }
+    setNet(true); cacheSoon(); return true;
+  }catch(e){ setNet(false); cacheSoon(); clearTimeout(SYNC_T); SYNC_T = setTimeout(pushSync, 8000); return false; }
   finally{ SYNCING = false; }
 }
+/* Retour d'internet : on envoie d'abord ce qui a été fait hors connexion, puis on récupère le reste */
+let RESYNCING = false;
+async function resync(){
+  if(!LIVE.ready || LIVE.admin || !LIVE.resto || RESYNCING) return; RESYNCING = true;
+  try{ const ok = await pushSync(); if(!ok && pendingCount()) return; await loadAll(); setNet(true); cacheSoon(); liveRender(); }
+  catch(e){ setNet(false); }
+  finally{ RESYNCING = false; }
+}
+window.addEventListener('online', ()=>resync());
+window.addEventListener('offline', ()=>setNet(false));
+setInterval(()=>{ if(LIVE.offline && navigator.onLine !== false) resync(); }, 15000);
 const SEEN_N = {};
 function staffNotify(row, ev){
   if(!ME || !row || !row.data) return; const o = row.data, r = ME.role, k = row.kind+row.id;
@@ -1191,7 +1241,10 @@ document.addEventListener('click', e=>{ const b = e.target.closest('button'); if
   if('ntoggle' in b.dataset){ const on = !notifOn(); try{ localStorage.setItem('xool-notif', on?'on':'off'); }catch(x){} if(on && 'Notification' in window && Notification.permission==='default') try{ Notification.requestPermission().then(render); }catch(x){} toast(on?'Notifications activées 🔔':'Notifications désactivées'); render(); }
   if('nperm' in b.dataset){ try{ Notification.requestPermission().then(render); }catch(x){} }
 });
-function setNet(ok){ LIVE.offline = !ok; const b = document.getElementById('net'); if(b){ b.className = 'chip ' + (ok ? 'ok' : 'bad'); b.textContent = ok ? '● En ligne' : '● Hors connexion'; } }
+function setNet(ok){ LIVE.offline = !ok; const b = document.getElementById('net'); if(b){ b.className = 'chip ' + (ok ? 'ok' : 'bad'); b.textContent = ok ? '● En ligne' : '● Hors connexion'; } offBar(); }
+function offBar(){ const el = document.getElementById('offbar'); if(!el) return; const show = LIVE.ready && !LIVE.admin && LIVE.offline;
+  document.body.classList.toggle('isoff', !!show);
+  if(show){ const n = pendingCount(); el.innerHTML = `📴 <b>Hors connexion</b> · tout est gardé sur ce téléphone${n?` (${n} changement${n>1?'s':''} en attente)`:''}. Envoi automatique au retour d’internet.`; } }
 
 /* ---------- Réception en direct ---------- */
 function liveRender(){
@@ -1209,22 +1262,22 @@ function subscribe(){
     else { const j = JSON.stringify(row.data); if(SNAP[k]===j) return; SNAP[k] = j; applyRow(row.kind, row.id, row.data, false);
       if(row.kind==='event' && ME && ME.role==='patron' && ['cancel','discount','gap','approval','alert'].includes(row.data.type) && Date.now()-row.data.at < 60000) notifyPatron('Xool', row.data.text);
       staffNotify(row, p.eventType); }
-    sortAll(); liveRender();
-  }).subscribe(st=>{ if(st==='SUBSCRIBED') setNet(true); if(st==='CHANNEL_ERROR'||st==='TIMED_OUT') setNet(false); });
+    sortAll(); cacheSoon(); liveRender();
+  }).subscribe(st=>{ if(st==='SUBSCRIBED'){ if(LIVE.offline) resync(); else setNet(true); } if(st==='CHANNEL_ERROR'||st==='TIMED_OUT') setNet(false); });
 }
 async function loadAll(){
   const since = new Date(Date.now() - 40*864e5).toISOString();
-  S = blank(); SNAP = {};
   const all = []; let from = 0;
   for(;;){
     const {data, error} = await sb.from('docs').select('kind,id,data,updated_at').eq('resto_id', LIVE.resto.id).or(`kind.in.(resto,menu,staff,table,stock,photo),updated_at.gte.${since}`).range(from, from+999);
     if(error) throw error; all.push(...data); if(data.length < 1000) break; from += 1000;
   }
+  S = blank(); SNAP = {};
   all.forEach(r=>{ SNAP[r.kind+'|'+r.id] = JSON.stringify(r.data); applyRow(r.kind, r.id, r.data, false); });
   sortAll();
 }
 // au retour sur l'appli (téléphone en veille), on recharge pour être sûr d'être à jour
-document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && LIVE.ready && view().v!=='table'){ loadAll().then(render).catch(()=>setNet(false)); } });
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && LIVE.ready && view().v!=='table') resync(); });
 
 /* ---------- Connexion de l'appareil du restaurant ---------- */
 let GATE = 'login';
@@ -1246,6 +1299,8 @@ function renderGate(root){
       <div><label for="cn">Nom du restaurant</label><input id="cn" name="name" required maxlength="60" placeholder="Ex. Pizza Time"></div>
       <div><label for="cs">Lien du menu (sans espace)</label><input id="cs" name="slug" required pattern="[a-z0-9-]{3,40}" maxlength="40" placeholder="ex. pizza-time"></div>
       <div><label for="cplan">Formule</label><select id="cplan" name="plan"><option value="essentiel">Xool Essentiel · jusqu’à 10 tables</option><option value="pro">Xool Pro · tables illimitées + livreurs</option></select></div>
+      <div class="two"><div><label for="cwave">🌊 Numéro Wave du restaurant</label><input id="cwave" name="wave" type="tel" inputmode="tel" maxlength="20" placeholder="Ex. 77 123 45 67"></div><div><label for="com">🟠 Numéro Orange Money</label><input id="com" name="om" type="tel" inputmode="tel" maxlength="20" placeholder="Ex. 77 123 45 67"></div></div>
+      <p style="color:#AEB6C6;font-size:.82rem;margin:-4px 0 0">Vos clients paieront directement sur ces numéros. Modifiables plus tard dans les réglages.</p>
       <div><label for="cref">Code parrain (facultatif : le restaurant qui vous a recommandé)</label><input id="cref" name="parrain" maxlength="10" placeholder="Ex. A1B2C3" style="text-transform:uppercase"></div>
       <div class="two"><div><label for="ct">Nombre de tables</label><input id="ct" name="tables" type="number" min="1" max="80" value="10" required></div><div><label for="cp">Code du patron</label><input id="cp" name="pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required placeholder="4 chiffres"></div></div>
       <button class="btn acc block" type="submit">Créer le restaurant</button></form>`
@@ -1279,7 +1334,7 @@ document.addEventListener('submit', async e=>{
 async function createResto(d){
   const slug = String(d.slug||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
   const nt = Math.min(d.plan==='pro' ? 80 : 10, Math.max(1, +d.tables||10));
-  const resto = Object.assign(blank().resto, {name:String(d.name).trim()});
+  const resto = Object.assign(blank().resto, {name:String(d.name).trim(), wave:String(d.wave||'').trim(), om:String(d.om||'').trim()});
   const docs = [{kind:'resto', id:'main', data:resto}, {kind:'menu', id:'main', data:{cats:[], menu:[]}},
     {kind:'staff', id:'main', data:{list:[{id:'p', name:'Le patron', role:'patron', pin:String(d.pin)}]}}]
     .concat(Array.from({length:nt}, (_, i)=>({kind:'table', id:String(i+1), data:{n:i+1, open:false, by:null, at:null, call:false, bill:false, session:null}})));
@@ -1287,22 +1342,33 @@ async function createResto(d){
   CHARTE_FREE = true; location.hash = '#/charte';
   return afterAuth();
 }
+function checkMe(){ if(!ME) return; const me = (S.staff||[]).find(x=>x.id===ME.id); if(!me) setMe(null); else if(me.role!==ME.role || me.name!==ME.name) setMe({id:me.id, name:me.name, role:me.role}, !!localStorage.getItem('xool-me')); }
+async function startOffline(c){
+  LIVE.user = {id:c.uid}; LIVE.resto = c.resto; LIVE.slug = c.resto.slug; S = Object.assign(blank(), c.S); SNAP = c.SNAP || {};
+  checkMe(); LIVE.ready = true; LIVE.busy = false; LIVE.err = ''; setNet(false); render();
+  try{ subscribe(); restoSubscribe(); }catch(e){}
+}
 async function afterAuth(){
   LIVE.busy = true; render();
+  const c = await IDB.get('cache');
   try{
-    const {data:u} = await sb.auth.getUser(); LIVE.user = u && u.user;
+    const {data:u, error:ue} = await sb.auth.getUser(); if(ue && isNetErr(ue)) throw ue; LIVE.user = u && u.user;
     if(!LIVE.user){ LIVE.busy = false; GATE = 'login'; return render(); }
     const adm = await sb.rpc('xool_is_admin'); if(adm && adm.data===true){ LIVE.admin = true; LIVE.ready = true; LIVE.busy = false; if(!location.hash.startsWith('#/admin')) location.hash = '#/admin'; adminLoad(); adminSubscribe(); return render(); }
     const {data, error} = await sb.rpc('xool_my_resto'); if(error) throw error;
     const r = Array.isArray(data) ? data[0] : data;
     if(!r){ LIVE.busy = false; GATE = 'create'; return render(); }
     LIVE.resto = r; LIVE.slug = r.slug;
-    await loadAll(); if(ME){ const me = (S.staff||[]).find(x=>x.id===ME.id); if(!me) setMe(null); else if(me.role!==ME.role || me.name!==ME.name) setMe({id:me.id, name:me.name, role:me.role}, !!localStorage.getItem('xool-me')); } subscribe(); restoSubscribe(); LIVE.ready = true; LIVE.busy = false; render(); aboReminder();
-  }catch(e){ LIVE.busy = false; LIVE.err = errText(e); render(); }
+    // des changements faits hors connexion attendent encore ? on les envoie avant de recharger
+    if(c && c.uid===LIVE.user.id && c.resto && c.resto.id===r.id){ S = Object.assign(blank(), c.S); SNAP = c.SNAP || {}; if(pendingCount()) await pushSync(); }
+    await loadAll(); checkMe(); subscribe(); restoSubscribe(); LIVE.ready = true; LIVE.busy = false; setNet(true); cacheSoon(); render(); aboReminder();
+  }catch(e){
+    if(isNetErr(e) && c && c.resto){ try{ const {data:ss} = await sb.auth.getSession(); if(ss && ss.session && ss.session.user && ss.session.user.id===c.uid) return startOffline(c); }catch(x){} }
+    LIVE.busy = false; LIVE.err = errText(e); render(); }
 }
 async function liveSignOut(){
   if(!confirm('Déconnecter ce téléphone du restaurant ? Il faudra l’e-mail et le mot de passe pour revenir.')) return;
-  try{ await sb.auth.signOut(); }catch(e){}
+  try{ await sb.auth.signOut(); }catch(e){} IDB.del('cache');
   setMe(null); LIVE.ready = false; LIVE.resto = null; S = blank(); SNAP = {}; GATE = 'login'; location.hash = '#/'; render();
 }
 
@@ -1337,7 +1403,7 @@ async function clientRefresh(force){
     const {data, error} = await sb.rpc(full ? 'xool_client_state' : 'xool_client_live', {p_slug:SLUG, p_table:n, p_session:clientSessFor(n)});
     if(error) throw error;
     const j = JSON.stringify(data); if(!full && j===CLIENT.last) return; if(!full) CLIENT.last = j;
-    if(full){ if(!CLIENT.photos){ try{ const ph = await sb.rpc('xool_client_photos', {p_slug:SLUG}); CLIENT.photos = (ph && ph.data) || {}; }catch(x){ CLIENT.photos = {}; } } const op = await sb.rpc('xool_client_ouvert', {p_slug:SLUG}); CLIENT.closed = op && op.data===false; CLIENT_FULL_AT = Date.now(); S = blank(); Object.assign(S.resto, data.resto||{}); S.cats = data.cats||[]; S.menu = data.menu||[]; CLIENT.last = ''; }
+    if(full){ if(!CLIENT.photos){ try{ const ph = await sb.rpc('xool_client_photos', {p_slug:SLUG}); CLIENT.photos = (ph && ph.data) || {}; }catch(x){ CLIENT.photos = {}; } } const op = await sb.rpc('xool_client_ouvert', {p_slug:SLUG}); CLIENT.closed = op && op.data===false; CLIENT_FULL_AT = Date.now(); S = blank(); Object.assign(S.resto, data.resto||{}); S.cats = data.cats||[]; S.menu = data.menu||[]; CLIENT.last = ''; if(CLIENT.paylink) S.resto.waveLink = CLIENT.paylink; else { await loadPayLink(); CLIENT.paylink = S.resto.waveLink || ''; } }
     S.photos = CLIENT.photos || {}; S.tables = [data.table]; S.orders = data.orders||[]; S.bills = data.bill ? [data.bill] : [];
     CLIENT.ready = true; CLIENT.err = ''; render();
   }catch(e){ if(!CLIENT.ready){ CLIENT.err = errText(e); render(); } }
@@ -1362,3 +1428,67 @@ window.addEventListener('hashchange', ()=>{ if(view().v==='table' && !CLIENT.tim
 if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 document.addEventListener('change', e=>{ if(e.target.matches && e.target.matches('[data-keepme]')) KEEPME = e.target.checked; });
+
+/* ===================== Reçu électronique en image (à enregistrer dans les photos) ===================== */
+function loadImg(src){ return new Promise(ok=>{ if(!src) return ok(null); const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; }); }
+async function receiptBlob(b){
+  try{ await document.fonts.ready; }catch(e){}
+  const R = S.resto || {}, W = 1080, P = 70, brand = (getComputedStyle(document.body).getPropertyValue('--brand') || '').trim() || R.c1 || '#D9A441';
+  const lines = b.lines || [], rows = lines.length + (b.discount ? 1 : 0);
+  const H = 1060 + rows*74;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const x = cv.getContext('2d');
+  const FT = (w, sz) => `${w} ${sz}px Figtree, "Helvetica Neue", Arial, sans-serif`, FB = (sz) => `800 ${sz}px Bricolage, Figtree, Arial, sans-serif`;
+  x.fillStyle = '#F3EFE7'; x.fillRect(0, 0, W, H);
+  x.fillStyle = brand; x.fillRect(0, 0, W, 330);
+  const logo = await loadImg(R.logo);
+  if(logo){ x.save(); x.beginPath(); x.arc(W/2, 128, 78, 0, Math.PI*2); x.closePath(); x.fillStyle = '#fff'; x.fill(); x.clip(); const sc = Math.max(156/logo.width, 156/logo.height); x.drawImage(logo, W/2 - logo.width*sc/2, 128 - logo.height*sc/2, logo.width*sc, logo.height*sc); x.restore(); }
+  const ink = (()=>{ const c = brand.replace('#',''); if(c.length<6) return '#111'; const r = parseInt(c.slice(0,2),16), g = parseInt(c.slice(2,4),16), bl = parseInt(c.slice(4,6),16); return (r*299+g*587+bl*114)/1000 > 150 ? '#141414' : '#FFFFFF'; })();
+  x.textAlign = 'center'; x.fillStyle = ink; x.font = FB(56); x.fillText((R.name||'Restaurant').toUpperCase().slice(0, 28), W/2, logo ? 262 : 170);
+  if(R.place){ x.font = FT(600, 30); x.globalAlpha = .85; x.fillText(String(R.place).slice(0, 50), W/2, logo ? 306 : 220); x.globalAlpha = 1; }
+  // carte blanche
+  const top = 380; x.fillStyle = '#FFFFFF'; const rr = (X, Y, w, h, r) => { x.beginPath(); x.moveTo(X+r, Y); x.arcTo(X+w, Y, X+w, Y+h, r); x.arcTo(X+w, Y+h, X, Y+h, r); x.arcTo(X, Y+h, X, Y, r); x.arcTo(X, Y, X+w, Y, r); x.closePath(); };
+  rr(P-20, top-40, W-2*(P-20), H-top-110, 36); x.fill();
+  x.textAlign = 'left'; x.fillStyle = '#141414'; x.font = FB(52); x.fillText('Reçu', P+20, top+40);
+  x.textAlign = 'right'; x.fillStyle = '#1E9E63'; x.font = FT(800, 34); x.strokeStyle = '#1E9E63'; x.lineWidth = 5; rr(W-P-210, top-8, 190, 64, 14); x.stroke(); x.fillText('PAYÉ ✓', W-P-40, top+36);
+  x.textAlign = 'left'; x.fillStyle = '#6B6B6B'; x.font = FT(600, 30);
+  const d = new Date(b.at), when = d.toLocaleDateString('fr-FR', {day:'numeric', month:'long', year:'numeric'}) + ' à ' + hm(b.at);
+  x.fillText(`N° ${b.no||'—'} · ${when}`, P+20, top+100);
+  x.fillText(b.dlv ? `Commande de ${String(b.dlv).slice(0,30)}` : (b.table ? `Table ${b.table}` : ''), P+20, top+145);
+  let y = top + 200; x.strokeStyle = '#E8E2D6'; x.lineWidth = 3; x.setLineDash([12, 10]); x.beginPath(); x.moveTo(P+20, y); x.lineTo(W-P-20, y); x.stroke(); x.setLineDash([]);
+  y += 70; x.font = FT(600, 36);
+  lines.forEach(l=>{ x.textAlign = 'left'; x.fillStyle = '#141414'; let nm = `${l.qty}× ${l.name}`; while(x.measureText(nm).width > W-2*P-300 && nm.length > 4) nm = nm.slice(0, -2); if(nm !== `${l.qty}× ${l.name}`) nm += '…'; x.fillText(nm, P+20, y); x.textAlign = 'right'; x.font = FT(700, 36); x.fillText(F(l.qty*l.price), W-P-20, y); x.font = FT(600, 36); y += 74; });
+  if(b.discount){ x.textAlign = 'left'; x.fillStyle = '#C0392B'; x.fillText('Remise', P+20, y); x.textAlign = 'right'; x.fillText('-' + F(b.discount), W-P-20, y); y += 74; }
+  y += 6; x.strokeStyle = '#141414'; x.lineWidth = 4; x.beginPath(); x.moveTo(P+20, y-40); x.lineTo(W-P-20, y-40); x.stroke();
+  y += 30; x.textAlign = 'left'; x.fillStyle = '#141414'; x.font = FB(54); x.fillText('Total', P+20, y); x.textAlign = 'right'; x.fillText(F(b.total), W-P-20, y);
+  y += 70; x.textAlign = 'left'; x.fillStyle = '#6B6B6B'; x.font = FT(600, 32); x.fillText('Payé par ' + (MODES[b.mode] || '—'), P+20, y);
+  y += 90; x.textAlign = 'center'; x.fillStyle = '#141414'; x.font = FT(700, 34); x.fillText('Merci et à bientôt !', W/2, y);
+  x.fillStyle = '#9A958C'; x.font = FT(600, 26); x.fillText('Reçu électronique · propulsé par Xool · xoolapp.com', W/2, H-48);
+  return await new Promise(ok=>cv.toBlob(ok, 'image/png'));
+}
+let RIMG = null;
+async function showReceiptImage(b){
+  if(!b) return; toast('Préparation du reçu…');
+  const blob = await receiptBlob(b); if(!blob) return toast('Impossible de créer l’image');
+  if(RIMG && RIMG.url) URL.revokeObjectURL(RIMG.url);
+  const name = `recu-${(S.resto.name||'xool').toLowerCase().replace(/[^a-z0-9]+/g,'-')}-${b.no||'x'}.png`;
+  RIMG = {blob, name, url:URL.createObjectURL(blob)};
+  openSheet('Votre reçu', `<img src="${RIMG.url}" alt="Reçu ${esc(b.no||'')}" style="width:100%;border-radius:14px;border:1px solid var(--line);display:block">
+    <p class="muted" style="font-size:.88rem;text-align:center;margin:10px 0">Sur iPhone : touchez <b>Enregistrer</b> puis « Enregistrer l’image ». Vous pouvez aussi <b>appuyer longuement</b> sur le reçu.</p>
+    <button class="btn acc block" data-rsave>📸 Enregistrer dans mes photos</button>
+    <button class="btn ghost block" style="margin-top:8px" data-rshare>Envoyer par WhatsApp ou autre</button>`);
+}
+async function saveReceiptImage(share){
+  if(!RIMG) return; const file = new File([RIMG.blob], RIMG.name, {type:'image/png'});
+  try{ if(navigator.canShare && navigator.canShare({files:[file]})){ await navigator.share({files:[file], title:'Reçu ' + (S.resto.name||'')}); return; } }catch(e){ if(e && e.name==='AbortError') return; }
+  const a = document.createElement('a'); a.href = RIMG.url; a.download = RIMG.name; document.body.appendChild(a); a.click(); a.remove();
+  toast(share ? 'Image téléchargée : envoyez-la depuis vos fichiers' : 'Reçu téléchargé ✓');
+}
+function billById(id){ return S.bills.find(b=>String(b.id)===String(id)); }
+function shopBill(o){ const lines = o.items.map(i=>({name:i.name, qty:i.qty, price:i.price})); if(o.dlv && o.dlv.fee) lines.push({name:'Livraison', qty:1, price:o.dlv.fee});
+  return {no:(o.dlv && o.dlv.no) || '', lines, discount:0, total:lines.reduce((s,l)=>s+l.qty*l.price,0), mode:o.dlv && o.dlv.paid, at:(o.dlv && o.dlv.paidAt) || o.at || now(), dlv:o.dlv && o.dlv.name, table:0}; }
+document.addEventListener('click', e=>{ const b = e.target.closest('[data-rimg],[data-srimg],[data-rsave],[data-rshare]'); if(!b) return;
+  if('rimg' in b.dataset) return showReceiptImage(billById(b.dataset.rimg));
+  if('srimg' in b.dataset){ const o = SHOP.st[b.dataset.srimg]; if(o) showReceiptImage(shopBill(o)); return; }
+  if('rsave' in b.dataset) return saveReceiptImage(false);
+  if('rshare' in b.dataset) return saveReceiptImage(true);
+});

@@ -1,0 +1,19 @@
+-- Xool : bouton « Payer avec Wave » (niveau 1)
+-- Donne au menu client et à la commande en ligne le lien de paiement Wave du restaurant.
+-- Ne montre rien d'autre. Peut être relancé sans risque.
+create or replace function public.xool_client_paylink(p_slug text)
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select d.data->>'waveLink'
+  from public.docs d
+  join public.restos r on r.id = d.resto_id
+  where r.slug = p_slug and d.kind = 'resto' and d.id = 'main'
+    and coalesce(d.data->>'waveLink','') like 'https://pay.wave.com/%'
+  limit 1;
+$$;
+revoke all on function public.xool_client_paylink(text) from public;
+grant execute on function public.xool_client_paylink(text) to anon, authenticated;
